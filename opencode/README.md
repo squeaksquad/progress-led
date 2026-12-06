@@ -8,7 +8,8 @@ session composer.
   to do leaves when you send the next message.
 - **Timed jobs.** A shell command that has run 3 s gets a bar of its own; one that says how long it runs
   (`--seconds N`, `--duration N`, `soak N`, `sleep N`, `timeout N`) fills its bar by the clock and moves the
-  task in progress. Quick commands stay out of the way; more than three jobs collapse to `+N more jobs`.
+  task in progress. A duration may carry a unit (`sleep 5m`, `timeout 2h`, `--duration 90s`), and `sleep`
+  adds up several (`sleep 1m 30s`). Quick commands stay out of the way; more than three jobs collapse to `+N more jobs`.
 - **A tool for the agent.** `progress` lets the agent put up a bar for any long job, by time (`seconds`) or
   by count (`done` / `total`), and mark it finished.
 

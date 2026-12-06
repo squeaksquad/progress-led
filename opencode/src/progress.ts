@@ -87,17 +87,59 @@ export function applyTodos(list: Task[], todos: unknown, at: number): Task[] {
   })
 }
 
+/** The unit of a duration: `s` is seconds, `m` minutes, `h` hours, `d` days; no unit is seconds. */
+const UNIT_SECONDS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 }
+
+/** How long one duration token runs, in seconds: `30`, `1.5m`, `2h`. Null when it is not a duration. */
+const durationSeconds = (token: string): number | null => {
+  const match = /^(\d+(?:\.\d+)?)([smhd]?)$/.exec(token)
+  if (!match) return null
+  return Number(match[1]) * (UNIT_SECONDS[match[2]] ?? 1)
+}
+
+/** A single duration form's value: null unless the token is a duration longer than zero. */
+const singleDuration = (match: RegExpExecArray): number | null => {
+  const seconds = durationSeconds(match[1])
+  return seconds !== null && seconds > 0 ? seconds : null
+}
+
 /**
  * How long a shell command says it runs, in seconds: `--seconds N`, `--duration N`,
- * `soak N`, `sleep N`, `timeout N`. Null when it does not say.
+ * `soak N`, `sleep N`, `timeout N`. Durations may carry a unit (s, m, h, d) and may be
+ * decimals; `sleep` adds up its durations, as the real command does. `--seconds` is
+ * seconds only. Null when it does not say.
  */
 export function commandSeconds(command: string): number | null {
-  const patterns = [/--seconds[ =](\d+)/, /--duration[ =](\d+)/, /\bsoak (\d+)/, /\bsleep (\d+)(?!\.)/, /\btimeout (\d+)\b/]
-  for (const pattern of patterns) {
+  // A duration number, and the same with its optional unit captured apart. The unit must end the
+  // token, so `sleep 5min` and `timeout 10x` are not durations.
+  const number = String.raw`\d+(?:\.\d+)?`
+  const duration = String.raw`${number}[smhd]?(?![\w.])`
+  // `--seconds` stays seconds only: a whole or decimal number, no unit suffix.
+  const secondsOnly = new RegExp(String.raw`--seconds[ =](${number})(?![\w.])`)
+  // `sleep` accepts several durations and adds them up. Every argument up to the end of the command
+  // (a separator, a redirection, a comment) must be a duration: the real command refuses the rest.
+  const sleeps = /\bsleep((?:[ \t]+[^\s;&|()<>#]+)*)/
+  const patterns: [RegExp, (match: RegExpExecArray) => number | null][] = [
+    [secondsOnly, (match) => { const value = Number(match[1]); return value > 0 ? value : null }],
+    [new RegExp(String.raw`--duration[ =](${duration})`), singleDuration],
+    [new RegExp(String.raw`\bsoak (${duration})`), singleDuration],
+    [
+      sleeps,
+      (match) => {
+        const tokens = match[1].trim().split(/\s+/).filter((token) => token !== "")
+        const values = tokens.map(durationSeconds)
+        if (tokens.length === 0 || values.some((value) => value === null)) return null
+        const total = values.reduce<number>((sum, value) => sum + (value ?? 0), 0)
+        return total > 0 ? total : null
+      },
+    ],
+    [new RegExp(String.raw`\btimeout (${duration})`), singleDuration],
+  ]
+  for (const [pattern, value] of patterns) {
     const match = pattern.exec(command)
-    if (match?.[1] !== undefined) {
-      const value = Number(match[1])
-      if (value > 0) return value
+    if (match) {
+      const seconds = value(match)
+      if (seconds !== null) return seconds
     }
   }
   return null
