@@ -40,9 +40,10 @@ export type Entry = { kind: "tool"; call: ToolCall } | { kind: "user"; at: numbe
 export type State = { tasks: Task[]; jobs: Job[] }
 
 export type Tone = "success" | "warning" | "danger"
-export type Row = { id: string; label: string; detail?: string; icon?: RowIcon; tone?: Tone }
+/** `text` is the label without its LED text, and `share` the bar it stands for (null: running, length unknown), for hosts that draw the bar themselves. */
+export type Row = { id: string; label: string; text?: string; share?: number | null; detail?: string; icon?: RowIcon; tone?: Tone }
 export type RowIcon = "circle-check" | "arrow-right" | "dash" | "circle-ban-sign" | "terminal" | "clock"
-export type Pill = { label: string; icon: "checklist" | "clock"; tone?: Tone; title: string; rows: Row[] }
+export type Pill = { label: string; text: string; share: number | null; icon: "checklist" | "clock"; tone?: Tone; title: string; rows: Row[] }
 
 export const PROGRESS_TOOL = "progress"
 const TODO_TOOLS = new Set(["todowrite"])
@@ -345,17 +346,26 @@ export function view(state: State, now: number): { pill: Pill | undefined; ticki
   const busy = shown.some((j) => j.finishedAt === null)
 
   const first = shown[0]
+  const text =
+    counted.length > 0
+      ? `${done.length}/${counted.length} tasks · ${(overall * 100).toFixed(1)}%`
+      : first !== undefined
+        ? `${clip(first.label, PILL_LABEL_CHARS)} · ${jobTiming(first, at)}${shown.length + hidden > 1 ? ` · +${shown.length + hidden - 1}` : ""}`
+        : ""
+  const share = counted.length > 0 ? overall : first !== undefined ? fraction(first, at) : null
   const label =
     counted.length > 0
-      ? `${ledText(segments(overall, PILL_CELLS))} ${done.length}/${counted.length} tasks · ${(overall * 100).toFixed(1)}%`
+      ? `${ledText(segments(overall, PILL_CELLS))} ${text}`
       : first !== undefined
-        ? `${jobBar(first, at, PILL_CELLS)} ${clip(first.label, PILL_LABEL_CHARS)} · ${jobTiming(first, at)}${shown.length + hidden > 1 ? ` · +${shown.length + hidden - 1}` : ""}`
+        ? `${jobBar(first, at, PILL_CELLS)} ${text}`
         : ""
 
   const rows: Row[] = [
     ...shown.map((job) => ({
       id: job.id,
       label: `${jobBar(job, at, ROW_CELLS)} ${clip(job.label)}`,
+      text: clip(job.label),
+      share: fraction(job, at),
       detail: jobTiming(job, at),
       icon: (job.source === "shell" ? "terminal" : "clock") as RowIcon,
       tone: (job.finishedAt === null ? "warning" : "success") as Tone,
@@ -364,6 +374,7 @@ export function view(state: State, now: number): { pill: Pill | undefined; ticki
     ...state.tasks.slice(0, SHOWN_TASKS).map((task, i) => ({
       id: `task-${i}`,
       label: `${i + 1}. ${clip(task.content)}`,
+      text: `${i + 1}. ${clip(task.content)}`,
       detail:
         task.completedAt !== null
           ? `done ${localTime(task.completedAt)}`
@@ -381,6 +392,8 @@ export function view(state: State, now: number): { pill: Pill | undefined; ticki
   return {
     pill: {
       label,
+      text,
+      share,
       icon: counted.length > 0 ? "checklist" : "clock",
       tone: busy ? "warning" : counted.length > 0 && done.length === counted.length ? "success" : undefined,
       title: current !== undefined ? `Progress · ${clip(current.content, 40)}` : "Progress",

@@ -178,3 +178,27 @@ test("more than three jobs collapse to a count", () => {
   assert.equal(pill?.rows[3]?.label, "+2 more jobs")
   assert.equal(pill?.label.endsWith("· +4"), true)
 })
+
+test("the pill and its rows carry their bar as a share and their words without it", () => {
+  const counted = [
+    call("progress", { label: "migrate tables", total: 8 }, T0),
+    call("progress", { id: "migrate tables", done: 2 }, T0 + 30_000),
+  ]
+  const { pill } = view(derive(counted, true), T0 + 40_000)
+  assert.equal(pill?.share, 0.25)
+  assert.equal(pill?.text, "migrate tables · 2/8 · 0:40")
+  assert.equal(pill?.rows[0]?.text, "migrate tables")
+  assert.equal(pill?.rows[0]?.share, 0.25)
+
+  const untimed = derive([call("shell", { command: "npm test" }, T0, { status: "running", completed: undefined })], true)
+  const running = view(untimed, T0 + 10_000).pill
+  assert.equal(running?.share, null)
+  assert.equal(running?.rows[0]?.share, null)
+
+  const tasks = derive([todos({ a: "completed", b: "in_progress", c: "pending", d: "pending" }, T0)], true)
+  const listed = view(tasks, T0 + 1000).pill
+  assert.equal(listed?.share, 0.25)
+  assert.equal(listed?.text, "1/4 tasks · 25.0%")
+  assert.equal(listed?.rows[0]?.text, "1. a")
+  assert.equal(listed?.rows[0]?.share, undefined)
+})

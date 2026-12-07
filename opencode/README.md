@@ -13,6 +13,10 @@ session composer.
 - **A tool for the agent.** `progress` lets the agent put up a bar for any long job, by time (`seconds`) or
   by count (`done` / `total`), and mark it finished.
 
+With a Status plugin that provides `opencode-status.host` running, the progress shows in its status bar and panel
+(drawn as LED segments) instead of a pill; the tokens are in `src/status-contract.ts`. Without one, the pill is as
+described here.
+
 The pill is drawn from the session's own tool calls (`todowrite`, `shell`, `progress`), so it keeps no state
 of its own: it is right after a reload, and each session has its own.
 

@@ -1,6 +1,7 @@
-import { ComposerPill, Plugin } from "@opencode/plugin/gui"
+import { ComposerPill, Plugin, type MountedSession } from "@opencode/plugin/gui"
 import { createSignal } from "solid-js"
-import { derive, view, type Entry, type ToolCall } from "./progress.ts"
+import { derive, view, type Entry, type Pill, type ToolCall } from "./progress.ts"
+import { StatusHost, StatusSection, type StatusView } from "./status-contract.ts"
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
@@ -52,16 +53,46 @@ export default Plugin.define({
       for (const wanted of ticking.values()) if (wanted) return void setNow(Date.now())
     }, 1000)
 
+    const pillOf = (session: MountedSession): Pill | undefined => {
+      const data = session.server.data
+      const state = derive(entriesOf(data.session.message.list(session.id)), data.session.status(session.id) === "running")
+      // now() is what redraws the pill each second; the wall clock keeps a first draw after a quiet spell honest.
+      const result = view(state, Math.max(now(), Date.now()))
+      ticking.set(session.key, result.ticking)
+      return result.pill
+    }
+
+    // With the Status plugin running, progress shows in its bar and panel (drawn as real LEDs) instead of a pill.
+    const host = ctx.use(StatusHost)
+    const hosted = () => host().status === "active"
+
     ctx.add(ComposerPill, {
       id: "progress",
-      show: (input) => {
-        const session = input.session
-        const data = session.server.data
-        const state = derive(entriesOf(data.session.message.list(session.id)), data.session.status(session.id) === "running")
-        // now() is what redraws the pill each second; the wall clock keeps a first draw after a quiet spell honest.
-        const result = view(state, Math.max(now(), Date.now()))
-        ticking.set(session.key, result.ticking)
-        return result.pill
+      show: (input) => (hosted() ? undefined : pillOf(input.session)),
+    })
+
+    ctx.add(StatusSection, {
+      id: "progress",
+      order: 50,
+      show: (input): StatusView | undefined => {
+        const pill = input.session && pillOf(input.session)
+        if (!pill) return undefined
+        return {
+          label: pill.text,
+          short: pill.text,
+          icon: pill.icon,
+          tone: pill.tone,
+          title: pill.title,
+          bar: pill.share,
+          rows: pill.rows.map((row) => ({
+            id: row.id,
+            label: row.text ?? row.label,
+            detail: row.detail,
+            icon: row.icon,
+            tone: row.tone,
+            bar: row.share,
+          })),
+        }
       },
     })
 
